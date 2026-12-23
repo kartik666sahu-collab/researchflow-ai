@@ -1,69 +1,483 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from "react";
 
 export default function Home() {
+  const [topic, setTopic] = useState("");
+  const [submittedTopic, setSubmittedTopic] = useState("");
+
+  const [plan, setPlan] = useState(null);
+  const [research, setResearch] = useState(null);
+  const [report, setReport] = useState(null);
+  const [review, setReview] = useState(null);
+
+  const [status, setStatus] = useState("");
+  const [agentStatuses, setAgentStatuses] = useState({
+    planner: "pending",
+    researcher: "pending",
+    writer: "pending",
+    critic: "pending",
+  });
+  const [revisionCount, setRevisionCount] = useState(0);
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  
+async function handleResearch() {
+  const cleanTopic = topic.trim();
+
+  if (cleanTopic.length < 5) {
+    setError("Please enter a topic with at least 5 characters.");
+    return;
+  }
+
+  setLoading(true);
+  setError("");
+
+  setSubmittedTopic(cleanTopic);
+  setPlan(null);
+  setResearch(null);
+  setReport(null);
+  setReview(null);
+  setStatus("");
+  setRevisionCount(0);
+
+  setAgentStatuses({
+    planner: "running",
+    researcher: "pending",
+    writer: "pending",
+    critic: "pending",
+  });
+
+  try {
+    const response = await fetch("/api/research/stream", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ topic: cleanTopic }),
+    });
+
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.error || "Research workflow failed.");
+    }
+
+    if (!response.body) {
+      throw new Error("Streaming response is not supported.");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+
+    let buffer = "";
+    let workflowCompleted = false;
+
+    while (true) {
+      const { value, done } = await reader.read();
+
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+
+      const messages = buffer.split("\n\n");
+      buffer = messages.pop() || "";
+
+      for (const message of messages) {
+        const dataLine = message
+          .split("\n")
+          .find((line) => line.startsWith("data: "));
+
+        if (!dataLine) continue;
+
+        const event = JSON.parse(dataLine.slice(6));
+
+        
+        if (event.type === "progress") {
+          setAgentStatuses((previous) => {
+            const updated = {
+              ...previous,
+              [event.agent]: "completed",
+            };
+
+            let nextAgent = null;
+
+            if (event.agent === "planner") {
+              nextAgent = "researcher";
+            } else if (event.agent === "researcher") {
+              nextAgent = "writer";
+            } else if (event.agent === "writer") {
+              nextAgent = "critic";
+            } else if (
+              event.agent === "critic" &&
+              event.status === "revision_required"
+            ) {
+              nextAgent = "writer";
+            }
+
+            if (nextAgent) {
+              updated[nextAgent] = "running";
+            }
+
+            return updated;
+          });
+
+          setStatus(event.status || "");
+          setRevisionCount(event.revisionCount ?? 0);
+        }
+
+
+        if (event.type === "complete") {
+          const result = event.result;
+
+          if (!result || !result.plan) {
+            throw new Error(
+              "Workflow completed without returning a valid result."
+            );
+          }
+
+          setPlan(result.plan);
+          setResearch(result.research);
+          setReport(result.report);
+          setReview(result.review);
+          setStatus(result.status);
+          setRevisionCount(result.revisionCount ?? 0);
+
+          workflowCompleted = true;
+        }
+
+        if (event.type === "error") {
+          throw new Error(event.message || "Research workflow failed.");
+        }
+      }
+    }
+
+    if (!workflowCompleted) {
+      throw new Error("The workflow stream ended before completion.");
+    }
+  } catch (err) {
+    setError(err.message || "Something went wrong.");
+
+  } finally {
+    setLoading(false);
+  }
+}
+
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.js
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="min-h-screen bg-[#0b0d14] text-white p-8">
+      <div className="max-w-5xl mx-auto">
+
+        {/* Header */}
+        <h1 className="text-3xl font-bold mb-2">
+          ResearchFlow AI
+        </h1>
+
+        <p className="text-gray-400 mb-8">
+          Your multi-agent research assistant
+        </p>
+
+        {/* Research Input */}
+        <section className="bg-[#171a25] p-6 rounded-xl">
+          <label className="block mb-3 font-semibold">
+            What would you like to research?
+          </label>
+
+          <textarea
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            placeholder="Enter your research topic..."
+            disabled={loading}
+            className="w-full bg-[#0b0d14] border border-gray-700 rounded-lg p-4 min-h-28 outline-none"
+          />
+
+          <button
+            onClick={handleResearch}
+            disabled={loading}
+            className="mt-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-6 py-3 rounded-lg"
+          >
+            {loading ? "Research workflow running..." : "Start Research"}
+          </button>
+        </section>
+
+        {/* Errors */}
+        {error && (
+          <p className="text-red-400 mt-4">{error}</p>
+        )}
+
+        
+        {/* Workflow Progress */}
+        {(loading || status) && (
+          <section className="mt-8 bg-[#171a25] p-6 rounded-xl">
+            <h2 className="text-lg font-semibold mb-3">
+              Research workflow
+            </h2>
+
+            {loading && (
+              <p className="text-blue-400 animate-pulse">
+                Your agents are working...
+              </p>
+            )}
+
+            <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3">
+              {["planner", "researcher", "writer", "critic"].map(
+                (agent) => {
+                  const agentStatus = agentStatuses[agent];
+
+                  return (
+                    <div
+                      key={agent}
+                      className={`bg-[#0b0d14] border p-3 rounded-lg text-center ${
+                        agentStatus === "completed"
+                          ? "border-green-500"
+                          : agentStatus === "running"
+                            ? "border-blue-500"
+                            : "border-gray-700"
+                      }`}
+                    >
+                      <p className="font-medium capitalize">
+                        {agent}
+                      </p>
+
+                      <p className="text-sm mt-1 text-gray-400">
+                        {agentStatus === "completed"
+                          ? "Completed"
+                          : agentStatus === "running"
+                            ? "Running..."
+                            : "Waiting"}
+                      </p>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          </section>
+        )}
+
+
+        {/* Research Topic */}
+        {submittedTopic && (
+          <p className="text-gray-400 mt-6">
+            Research topic: {submittedTopic}
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+        )}
+
+        {/* Planner Output */}
+        {plan && (
+          <section className="mt-8 space-y-6">
+            <h2 className="text-2xl font-bold">
+              {plan.title}
+            </h2>
+
+            {[
+              { title: "Objectives", items: plan.objectives },
+              {
+                title: "Research Questions",
+                items: plan.researchQuestions,
+              },
+              { title: "Research Tasks", items: plan.tasks },
+            ].map((section) => (
+              <div
+                key={section.title}
+                className="bg-[#171a25] p-6 rounded-xl"
+              >
+                <h3 className="text-lg font-semibold mb-3">
+                  {section.title}
+                </h3>
+
+                <ul className="list-disc pl-6 space-y-2 text-gray-300">
+                  {section.items?.map((item, index) => (
+                    <li key={index}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {/* Research Sources */}
+        {research && (
+          <section className="mt-8 bg-[#171a25] p-6 rounded-xl">
+            <h2 className="text-xl font-bold mb-3">
+              Research Sources
+            </h2>
+
+            <p className="text-gray-400 mb-4">
+              {research.totalSources} unique sources collected
+            </p>
+
+            <div className="space-y-4">
+              {research.sources?.map((source, index) => (
+                <div
+                  key={source.url || index}
+                  className="border-b border-gray-700 pb-3"
+                >
+                  <a
+                    href={source.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-400 hover:underline font-medium"
+                  >
+                    {source.title}
+                  </a>
+
+                  <p className="text-sm text-gray-400 mt-1">
+                    Source type: {source.sourceType || "General"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Generated Report */}
+        {report && (
+          <section className="mt-8 space-y-6">
+            <div className="bg-[#171a25] p-6 rounded-xl">
+              <h2 className="text-2xl font-bold mb-4">
+                {report.title}
+              </h2>
+
+              <h3 className="text-lg font-semibold mb-2">
+                Executive Summary
+              </h3>
+
+              <p className="text-gray-300 leading-7">
+                {report.executiveSummary}
+              </p>
+            </div>
+
+            {report.sections?.map((section, index) => (
+              <div
+                key={index}
+                className="bg-[#171a25] p-6 rounded-xl"
+              >
+                <h3 className="text-lg font-semibold mb-3">
+                  {section.heading}
+                </h3>
+
+                <p className="text-gray-300 leading-7 whitespace-pre-line">
+                  {section.content}
+                </p>
+
+                {section.sourceUrls?.length > 0 && (
+                  <div className="mt-4">
+                    <h4 className="text-sm font-semibold text-gray-400 mb-2">
+                      References
+                    </h4>
+
+                    <ul className="list-disc pl-6 space-y-1">
+                      {section.sourceUrls.map((url, index) => (
+                        <li key={url + index}>
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-400 hover:underline break-all"
+                          >
+                            {url}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            <div className="bg-[#171a25] p-6 rounded-xl">
+              <h3 className="text-lg font-semibold mb-3">
+                Limitations
+              </h3>
+
+              <ul className="list-disc pl-6 space-y-2 text-gray-300">
+                {report.limitations?.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
+
+              <h3 className="text-lg font-semibold mt-6 mb-3">
+                Conclusion
+              </h3>
+
+              <p className="text-gray-300 leading-7">
+                {report.conclusion}
+              </p>
+            </div>
+          </section>
+        )}
+
+        {/* Critic Review */}
+        {review && (
+          <section className="mt-8 bg-[#171a25] p-6 rounded-xl">
+            <h2 className="text-xl font-bold mb-4">
+              Critic Review
+            </h2>
+
+            <p className="text-2xl font-bold mb-2">
+              {review.score}/10
+            </p>
+
+            <p className={review.approved ? "text-green-400" : "text-yellow-400"}>
+              {review.approved ? "Report approved" : "Report not approved"}
+            </p>
+
+            <p className="text-gray-300 mt-3">
+              {review.summary}
+            </p>
+
+            <h3 className="font-semibold mt-5 mb-2">
+              Issues identified
+            </h3>
+
+            {review.issues?.length > 0 ? (
+              <ul className="list-disc pl-6 space-y-2 text-gray-300">
+                {review.issues.map((issue, index) => (
+                  <li key={index}>
+                    <strong>{issue.category}</strong>: {issue.description}
+                    <span className="text-gray-500">
+                      {" "}({issue.severity})
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-gray-400">
+                No issues identified.
+              </p>
+            )}
+
+            <h3 className="font-semibold mt-5 mb-2">
+              Strengths
+            </h3>
+
+            <ul className="list-disc pl-6 space-y-2 text-gray-300">
+              {review.strengths?.map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+
+            <p className="text-gray-400 mt-5">
+              Revisions performed: {revisionCount}
+            </p>
+          </section>
+        )}
+
+        {/* Final Workflow Status */}
+        {status && (
+          <section className="mt-8 bg-[#171a25] p-6 rounded-xl">
+            <h2 className="text-lg font-semibold mb-2">
+              Workflow Status
+            </h2>
+
+            <p className="text-blue-400">
+              {status.replaceAll("_", " ")}
+            </p>
+          </section>
+        )}
+
+      </div>
+    </main>
   );
 }
