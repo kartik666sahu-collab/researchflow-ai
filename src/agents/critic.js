@@ -1,10 +1,5 @@
-import { ChatGoogle } from "@langchain/google/node";
 import { z } from "zod";
-
-const model = new ChatGoogle({
-  model: process.env.GEMINI_MODEL,
-  temperature: 0.1,
-});
+import model from "@/lib/model";
 
 const CriticSchema = z.object({
   approved: z.boolean(),

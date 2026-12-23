@@ -1,11 +1,6 @@
-import { ChatGoogle } from "@langchain/google/node";
 import { z } from "zod";
+import model from "@/lib/model";
 import { createRevisionContext } from "./revision-context";
-
-const model = new ChatGoogle({
-  model: process.env.GEMINI_MODEL,
-  temperature: 0.2,
-});
 
 const ReportSchema = z.object({
   title: z.string(),
