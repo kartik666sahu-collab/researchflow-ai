@@ -122,6 +122,54 @@ async function runTests() {
   assert.equal(successfulResult.failedQuestions.length, 0);
 
   console.log("PASS: Successful searches return no failed questions.");
+
+  // Test: Cancellation must not be treated as partial search failure.
+  const abortController = new AbortController();
+
+  let startedSearches = 0;
+  let notifySearchesStarted;
+
+  const searchesStarted = new Promise((resolve) => {
+    notifySearchesStarted = resolve;
+  });
+
+  const pendingResearch = researcherAgent({
+    plan,
+    signal: abortController.signal,
+    searchFn: async (question, { signal }) => {
+      startedSearches++;
+
+      if (startedSearches === 3) {
+        notifySearchesStarted();
+      }
+
+      return new Promise((resolve, reject) => {
+        if (signal.aborted) {
+          reject(signal.reason);
+          return;
+        }
+
+        signal.addEventListener(
+          "abort",
+          () => reject(signal.reason),
+          { once: true }
+        );
+      });
+    },
+  });
+
+  await searchesStarted;
+
+  abortController.abort(
+    new Error("Test cancellation")
+  );
+
+  await assert.rejects(
+    pendingResearch,
+    /Test cancellation/
+  );
+
+  console.log("PASS: Researcher cancellation is not treated as partial failure.");
 }
 
 runTests().catch((error) => {

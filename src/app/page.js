@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 
 export default function Home() {
   const [topic, setTopic] = useState("");
@@ -23,146 +23,165 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  
-async function handleResearch() {
-  const cleanTopic = topic.trim();
+  const abortControllerRef = useRef(null);
 
-  if (cleanTopic.length < 5) {
-    setError("Please enter a topic with at least 5 characters.");
-    return;
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  function handleCancel() {
+    abortControllerRef.current?.abort();
   }
 
-  setLoading(true);
-  setError("");
+  async function handleResearch() {
+    const cleanTopic = topic.trim();
 
-  setSubmittedTopic(cleanTopic);
-  setPlan(null);
-  setResearch(null);
-  setReport(null);
-  setReview(null);
-  setStatus("");
-  setRevisionCount(0);
+    if (cleanTopic.length < 5) {
+      setError("Please enter a topic with at least 5 characters.");
+      return;
+    }
 
-  setAgentStatuses({
-    planner: "running",
-    researcher: "pending",
-    writer: "pending",
-    critic: "pending",
-  });
+    setLoading(true);
+    setError("");
 
-  try {
-    const response = await fetch("/api/research/stream", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ topic: cleanTopic }),
+    setSubmittedTopic(cleanTopic);
+    setPlan(null);
+    setResearch(null);
+    setReport(null);
+    setReview(null);
+    setStatus("");
+    setRevisionCount(0);
+
+    setAgentStatuses({
+      planner: "running",
+      researcher: "pending",
+      writer: "pending",
+      critic: "pending",
     });
 
-    if (!response.ok) {
-      const data = await response.json();
-      throw new Error(data.error || "Research workflow failed.");
-    }
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
 
-    if (!response.body) {
-      throw new Error("Streaming response is not supported.");
-    }
+    try {
+      const response = await fetch("/api/research/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ topic: cleanTopic }),
+        signal: abortController.signal,
+      });
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Research workflow failed.");
+      }
 
-    let buffer = "";
-    let workflowCompleted = false;
+      if (!response.body) {
+        throw new Error("Streaming response is not supported.");
+      }
 
-    while (true) {
-      const { value, done } = await reader.read();
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
 
-      if (done) break;
+      let buffer = "";
+      let workflowCompleted = false;
 
-      buffer += decoder.decode(value, { stream: true });
+      while (true) {
+        const { value, done } = await reader.read();
 
-      const messages = buffer.split("\n\n");
-      buffer = messages.pop() || "";
+        if (done) break;
 
-      for (const message of messages) {
-        const dataLine = message
-          .split("\n")
-          .find((line) => line.startsWith("data: "));
+        buffer += decoder.decode(value, { stream: true });
 
-        if (!dataLine) continue;
+        const messages = buffer.split("\n\n");
+        buffer = messages.pop() || "";
 
-        const event = JSON.parse(dataLine.slice(6));
+        for (const message of messages) {
+          const dataLine = message
+            .split("\n")
+            .find((line) => line.startsWith("data: "));
+
+          if (!dataLine) continue;
+
+          const event = JSON.parse(dataLine.slice(6));
 
         
-        if (event.type === "progress") {
-          setAgentStatuses((previous) => {
-            const updated = {
-              ...previous,
-              [event.agent]: "completed",
-            };
+          if (event.type === "progress") {
+            setAgentStatuses((previous) => {
+              const updated = {
+                ...previous,
+                [event.agent]: "completed",
+              };
 
-            let nextAgent = null;
+              let nextAgent = null;
 
-            if (event.agent === "planner") {
-              nextAgent = "researcher";
-            } else if (event.agent === "researcher") {
-              nextAgent = "writer";
-            } else if (event.agent === "writer") {
-              nextAgent = "critic";
-            } else if (
-              event.agent === "critic" &&
-              event.status === "revision_required"
-            ) {
-              nextAgent = "writer";
-            }
+              if (event.agent === "planner") {
+                nextAgent = "researcher";
+              } else if (event.agent === "researcher") {
+                nextAgent = "writer";
+              } else if (event.agent === "writer") {
+                nextAgent = "critic";
+              } else if (
+                event.agent === "critic" &&
+                event.status === "revision_required"
+              ) {
+                nextAgent = "writer";
+              }
 
-            if (nextAgent) {
-              updated[nextAgent] = "running";
-            }
+              if (nextAgent) {
+                updated[nextAgent] = "running";
+              }
 
-            return updated;
-          });
+              return updated;
+            });
 
-          setStatus(event.status || "");
-          setRevisionCount(event.revisionCount ?? 0);
-        }
-
-
-        if (event.type === "complete") {
-          const result = event.result;
-
-          if (!result || !result.plan) {
-            throw new Error(
-              "Workflow completed without returning a valid result."
-            );
+            setStatus(event.status || "");
+            setRevisionCount(event.revisionCount ?? 0);
           }
 
-          setPlan(result.plan);
-          setResearch(result.research);
-          setReport(result.report);
-          setReview(result.review);
-          setStatus(result.status);
-          setRevisionCount(result.revisionCount ?? 0);
 
-          workflowCompleted = true;
-        }
+          if (event.type === "complete") {
+            const result = event.result;
 
-        if (event.type === "error") {
-          throw new Error(event.message || "Research workflow failed.");
+            if (!result || !result.plan) {
+              throw new Error(
+                "Workflow completed without returning a valid result."
+              );
+            }
+
+            setPlan(result.plan);
+            setResearch(result.research);
+            setReport(result.report);
+            setReview(result.review);
+            setStatus(result.status);
+            setRevisionCount(result.revisionCount ?? 0);
+
+            workflowCompleted = true;
+          }
+
+          if (event.type === "error") {
+            throw new Error(event.message || "Research workflow failed.");
+          }
         }
       }
-    }
 
-    if (!workflowCompleted) {
-      throw new Error("The workflow stream ended before completion.");
+      if (!workflowCompleted) {
+        throw new Error("The workflow stream ended before completion.");
+      }
+    } catch (err) {
+      if (err.name === "AbortError") {
+        setError("Research was cancelled.");
+      } else {
+        setError(err.message || "Something went wrong.");
+      }
+    } finally {
+      abortControllerRef.current = null;
+      setLoading(false);
     }
-  } catch (err) {
-    setError(err.message || "Something went wrong.");
-
-  } finally {
-    setLoading(false);
   }
-}
 
 
   return (
@@ -192,13 +211,24 @@ async function handleResearch() {
             className="w-full bg-[#0b0d14] border border-gray-700 rounded-lg p-4 min-h-28 outline-none"
           />
 
-          <button
-            onClick={handleResearch}
-            disabled={loading}
-            className="mt-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-6 py-3 rounded-lg"
-          >
-            {loading ? "Research workflow running..." : "Start Research"}
-          </button>
+          <div className="mt-4 flex gap-3">
+            <button
+              onClick={handleResearch}
+              disabled={loading}
+              className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-6 py-3 rounded-lg"
+            >
+              {loading ? "Research workflow running..." : "Start Research"}
+            </button>
+
+            {loading && (
+              <button
+                onClick={handleCancel}
+                className="bg-red-600 hover:bg-red-700 px-6 py-3 rounded-lg"
+              >
+                Cancel Research
+              </button>
+            )}
+          </div>
         </section>
 
         {/* Errors */}
@@ -299,6 +329,27 @@ async function handleResearch() {
         {/* Research Sources */}
         {research && (
           <section className="mt-8 bg-[#171a25] p-6 rounded-xl">
+
+            {/* Partial Research Warning */}
+            {research.failedQuestions?.length > 0 && (
+              <div className="mb-6 border border-yellow-600/50 bg-yellow-900/20 p-4 rounded-lg">
+                <h3 className="text-yellow-400 font-semibold mb-2">
+                  Partial Research Completed
+                </h3>
+
+                <p className="text-gray-300 text-sm mb-3">
+                  Some research searches could not be completed.
+                  The report may not cover these questions fully.
+                </p>
+
+                <ul className="list-disc pl-6 space-y-2 text-gray-300 text-sm">
+                  {research.failedQuestions.map((item, index) => (
+                    <li key={index}>{item.question}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <h2 className="text-xl font-bold mb-3">
               Research Sources
             </h2>
@@ -330,6 +381,7 @@ async function handleResearch() {
             </div>
           </section>
         )}
+
 
         {/* Generated Report */}
         {report && (

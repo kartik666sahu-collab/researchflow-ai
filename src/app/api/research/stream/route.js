@@ -25,14 +25,20 @@ export async function POST(request) {
     }
 
     const encoder = new TextEncoder();
+    const abortController = new AbortController();
+
+    let clearWorkflowTimer = null;
+
+    function stopWorkflowTimer() {
+      clearWorkflowTimer?.();
+      clearWorkflowTimer = null;
+    }
 
     let cancelled = false;
     let timedOut = false;
-    let graphIterator = null;
 
     const stream = new ReadableStream({
       async start(controller) {
-        let timeoutId;
 
         function send(event) {
           if (cancelled || timedOut) return false;
@@ -44,6 +50,8 @@ export async function POST(request) {
             return true;
           } catch {
             cancelled = true;
+            stopWorkflowTimer();
+            abortController.abort();
             return false;
           }
         }
@@ -55,11 +63,33 @@ export async function POST(request) {
             controller.close();
           } catch {
             cancelled = true;
+            stopWorkflowTimer();
+            abortController.abort();
           }
         }
 
-        timeoutId = createWorkflowTimeout(WORKFLOW_TIMEOUT_MS, () => {
+        function handleRequestAbort() {
+          if (cancelled || timedOut) return;
+
+          cancelled = true;
+          stopWorkflowTimer();
+          abortController.abort();
+
+          console.log("[Stream] Incoming request was aborted.");
+        }
+        request.signal.addEventListener("abort", handleRequestAbort);
+
+        if (request.signal.aborted) {
+          handleRequestAbort();
+        }
+
+        clearWorkflowTimer = createWorkflowTimeout(WORKFLOW_TIMEOUT_MS, () => {
           timedOut = true;
+
+          // Abort the actual LangGraph execution.
+          abortController.abort(
+            new Error("Research workflow timed out.")
+          );
 
           try {
             controller.enqueue(
@@ -84,15 +114,18 @@ export async function POST(request) {
         });
 
         try {
+          if (cancelled) return;
+
           const graphStream = await researchGraph.stream(
             { topic: validation.data.topic },
             {
               streamMode: "updates",
               recursionLimit: 12,
+              signal: abortController.signal,
             }
           );
 
-          graphIterator = graphStream[Symbol.asyncIterator]();
+          const graphIterator = graphStream[Symbol.asyncIterator]();
 
           const finalState = {
             topic: validation.data.topic,
@@ -127,7 +160,10 @@ export async function POST(request) {
             close();
           }
         } catch (error) {
-          if (cancelled || timedOut) return;
+          // Cancellation and timeout are expected control-flow events.
+          if (cancelled || timedOut || abortController.signal.aborted) {
+            return;
+          }
 
           console.error("Streaming Workflow Error:", error);
 
@@ -145,22 +181,24 @@ export async function POST(request) {
 
           close();
         } finally {
-          timeoutId();
+          stopWorkflowTimer();
+
+          request.signal.removeEventListener(
+            "abort",
+            handleRequestAbort
+          );
         }
       },
 
-      async cancel() {
+      cancel() {
         cancelled = true;
+
+        stopWorkflowTimer();
 
         console.log("[Stream] Client cancelled the connection.");
 
-        if (graphIterator?.return) {
-          try {
-            await graphIterator.return();
-          } catch {
-            // Ignore cleanup errors after cancellation.
-          }
-        }
+        // Abort pending graph and provider operations.
+        abortController.abort();
       },
     });
 

@@ -1,4 +1,4 @@
-export async function searchWeb(query) {
+export async function searchWeb(query, { signal } = {}) {
   const apiKey = process.env.TAVILY_API_KEY;
 
   if (!apiKey) {
@@ -18,6 +18,7 @@ export async function searchWeb(query) {
       include_answer: false,
       include_raw_content: false,
     }),
+    signal,
   });
 
   if (!response.ok) {

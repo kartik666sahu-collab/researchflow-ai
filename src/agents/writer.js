@@ -23,6 +23,9 @@ export async function writerAgent({
   research,
   previousReport = null,
   review = null,
+  signal,
+  invokeModel = (prompt, options) =>
+    writerModel.invoke(prompt, options),
 }) {
   if (!plan || !Array.isArray(plan.objectives)) {
     throw new Error("A valid research plan is required.");
@@ -42,6 +45,10 @@ export async function writerAgent({
     content: source.content,
     sourceType: source.sourceType,
   }));
+
+  const failedQuestions = Array.isArray(research.failedQuestions)
+    ? research.failedQuestions
+    : [];
 
   const revisionContext = createRevisionContext(
     previousReport,
@@ -65,6 +72,9 @@ export async function writerAgent({
     AVAILABLE SOURCES:
       ${JSON.stringify(sources, null, 2)}
 
+    UNANSWERED RESEARCH QUESTIONS:
+      ${JSON.stringify(failedQuestions, null, 2)}
+
     REVISION INSTRUCTIONS:
       ${revisionContext}
 
@@ -79,6 +89,8 @@ export async function writerAgent({
       8. Do not claim that a source is peer-reviewed unless the supplied evidence establishes it.
       9. Report conflicting findings rather than silently choosing one.
       10. Produce a clear, professional research report.
+      11. If a research question appears in UNANSWERED RESEARCH QUESTIONS, do not imply that it was successfully researched or answered.
+      12. Explicitly mention unanswered research questions in the limitations array, identifying which questions could not be researched because their searches failed.
 
     Return the report using the required structured schema.
   `;
@@ -89,7 +101,7 @@ export async function writerAgent({
 
   const startTime = Date.now();
 
-  const report = await writerModel.invoke(prompt);
+  const report = await invokeModel(prompt, { signal });
 
   console.log(
     `[Writer] Gemini response received in ${

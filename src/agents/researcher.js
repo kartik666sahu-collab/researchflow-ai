@@ -61,6 +61,7 @@ function classifySource(url) {
 export async function researcherAgent({
   plan,
   searchFn = searchWeb,
+  signal,
 }) {
   if (
     !plan ||
@@ -73,8 +74,14 @@ export async function researcherAgent({
   const questions = plan.researchQuestions.slice(0, 5);
 
   const settledResults = await Promise.allSettled(
-    questions.map((question) => searchFn(question))
+    questions.map((question) =>
+      searchFn(question, { signal })
+    )
   );
+
+  if (signal?.aborted) {
+    throw signal.reason || new Error("Research was cancelled.");
+  }
 
   const searchResults = [];
   const failedQuestions = [];

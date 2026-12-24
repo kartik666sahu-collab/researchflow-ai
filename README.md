@@ -13,8 +13,10 @@ Built with **Next.js, React, JavaScript, LangGraph.js, and Google Gemini**, Rese
 - **Iterative Revision:** Sends reports requiring improvement back to the Writer, with a maximum of two revisions.
 - **Real-time Progress:** Streams agent activity and workflow updates to the frontend using Server-Sent Events (SSE).
 - **Structured Outputs:** Uses Zod schemas to validate AI-generated data.
-- **Error Handling:** Includes retry policies, workflow timeout handling, and agent-level error reporting.
+- **Error Handling:** Includes retry policies, cooperative cancellation, workflow timeout handling, and agent-level error reporting.
+- **Workflow Cancellation:** Propagates AbortSignals through LangGraph, agents, Gemini model calls, and Tavily search requests. Cancels active workflow operations on timeout or client disconnect.
 - **Source Classification:** Categorizes collected sources as official, academic, or general using URL-based heuristics.
+- **Partial Research Handling:** Records failed searches, passes unanswered questions to the Writer, and highlights research limitations in the frontend.
 
 ## How It Works
 
@@ -195,18 +197,26 @@ npm run start
 
 ## Testing
 
-The project includes tests for important workflow components and error-handling behavior.
+The project includes tests for workflow components, agent reliability, input validation, and error-handling behavior.
 
 | Test | What it checks |
 |---|---|
-| Retry Policy | Retry behavior and error propagation |
+| Researcher | Search success, partial failures, source deduplication, cancellation, and failure handling |
+| Writer | Input validation, source validation, failed-question prompt handling, and cancellation signal forwarding |
+| Critic | Cancellation signal forwarding to the model |
+| Retry Policy | Retry behavior, cancellation exclusions, and error propagation |
 | Revision Context | Generation of revision context for the Writer |
 | Workflow Routing | Conditional routing after Critic review |
-| Workflow Timeout | Workflow timeout behavior |
+| Workflow Cancellation | LangGraph cancellation signal propagation and execution termination |
+| Workflow Timeout | Timeout behavior and cancellation signal abortion |
 
 Run the tests individually:
 
 ```bash
+npx tsx src/agents/researcher-test.js
+
+npx tsx src/agents/writer-test.js
+
 npx tsx src/agents/retry-test.js
 
 npx tsx src/agents/revision-context-test.js
@@ -214,6 +224,16 @@ npx tsx src/agents/revision-context-test.js
 npx tsx src/agents/workflow-routing-test.js
 
 npx tsx src/agents/workflow-timeout-test.js
+
+npx tsx src/agents/critic-test.js
+
+npx tsx src/agents/workflow-cancellation-test.js
+```
+
+Run all tests:
+
+```bash
+npm test
 ```
 
 Run the production build:
@@ -225,7 +245,7 @@ npm run build
 Run ESLint:
 
 ```bash
-npx eslint .
+npm run lint
 ```
 
 ## API Endpoints
@@ -245,7 +265,9 @@ The project explores several practical challenges involved in building multi-age
 - **Conditional Routing:** Critic feedback determines whether the workflow finishes or returns to the Writer.
 - **Retry Policies:** Transient errors can be retried using a configurable backoff strategy.
 - **Output Validation:** Zod schemas help enforce structured agent responses.
-- **Timeout Handling:** Prevents the workflow from running indefinitely at the application level.
+- **Timeout and Cancellation:** Enforces a 10-minute workflow timeout and propagates AbortSignals through LangGraph nodes and supported provider operations.
+- **Client Disconnect Handling:** Aborts workflow execution when the streaming client cancels its connection.
+- **Cancellation-Aware Retries:** Prevents intentional cancellation and timeout errors from triggering retry attempts.
 - **Streaming:** SSE allows the frontend to display workflow progress without waiting for the entire report.
 
 ## Current Limitations
@@ -255,12 +277,11 @@ The project explores several practical challenges involved in building multi-age
 - API rate limiting and per-run token budgets are not yet implemented.
 - Evaluation against a baseline LLM workflow is planned.
 - Source classification is heuristic and does not independently establish source credibility.
-- A workflow timeout does not necessarily cancel an already-running external model request.
+- Cancellation is cooperative. External providers may not be able to undo requests or processing already completed before cancellation.
 
 ## Future Improvements
 
 - Human-in-the-loop research planning and approval.
-- More resilient handling of partial search failures.
 - API rate limiting and usage controls.
 - Improved explanations of agent decisions and research progress.
 - Automated evaluation of report quality and citation accuracy.

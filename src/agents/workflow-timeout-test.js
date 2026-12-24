@@ -25,6 +25,26 @@ async function runTests() {
 
   assert.equal(callbackExecuted, false);
   console.log("PASS: Cleared timeout does not execute.");
+
+  // Test 3: Timeout aborts an active workflow signal.
+  const abortController = new AbortController();
+
+  await new Promise((resolve) => {
+    createWorkflowTimeout(50, () => {
+      abortController.abort(
+        new Error("Research workflow timed out.")
+      );
+      resolve();
+    });
+  });
+
+  assert.equal(abortController.signal.aborted, true);
+  assert.equal(
+    abortController.signal.reason.message,
+    "Research workflow timed out."
+  );
+
+  console.log("PASS: Workflow timeout aborts the signal.");
 }
 
 runTests().catch((error) => {

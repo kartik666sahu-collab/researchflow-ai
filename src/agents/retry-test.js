@@ -13,6 +13,17 @@ assert.equal(shouldRetry({ response: { status: 503 } }), true);
 assert.equal(shouldRetry({ code: "ECONNRESET" }), true);
 assert.equal(shouldRetry({ code: "ETIMEDOUT" }), true);
 
+// Cancellation errors must never be retried.
+assert.equal(shouldRetry({ name: "AbortError" }), false);
+assert.equal(shouldRetry({ name: "TimeoutError" }), false);
+assert.equal(shouldRetry({ code: "ABORT_ERR" }), false);
+
+console.log("PASS: Network errors are retried.");
+console.log("PASS: AbortError is not retried.");
+console.log("PASS: TimeoutError is not retried.");
+console.log("PASS: ABORT_ERR is not retried.");
+console.log("PASS: Maximum attempts are configured correctly.");
+
 assert.equal(agentRetryPolicy.maxAttempts, 3);
 
 console.log("PASS: Quota errors are not retried.");

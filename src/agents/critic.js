@@ -1,5 +1,5 @@
 import { z } from "zod";
-import model from "@/lib/model";
+import model from "../lib/model.js";
 
 const CriticSchema = z.object({
   approved: z.boolean(),
@@ -26,7 +26,13 @@ const CriticSchema = z.object({
 
 const criticModel = model.withStructuredOutput(CriticSchema);
 
-export async function criticAgent({ report, research }) {
+export async function criticAgent({
+  report,
+  research,
+  signal,
+  invokeModel = (prompt, options) =>
+    criticModel.invoke(prompt, options),
+}) {
   if (!report || !Array.isArray(report.sections)) {
     throw new Error("A valid report is required.");
   }
@@ -88,7 +94,7 @@ export async function criticAgent({ report, research }) {
       Return a structured review using the required schema.
   `;
 
-  const review = await criticModel.invoke(prompt);
+  const review = await invokeModel(prompt, { signal });
 
   return review;
 }

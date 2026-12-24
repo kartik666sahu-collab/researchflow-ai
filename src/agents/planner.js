@@ -26,7 +26,7 @@ const ResearchState = Annotation.Root({
 });
 
 // 4. Define the Planner Agent
-async function plannerAgent(state) {
+async function plannerAgent(state, config) {
   const prompt = `
 You are an expert research planning agent.
 
@@ -48,7 +48,9 @@ Do not invent research findings or claim that
 research has already been conducted.
 `;
 
-  const plan = await plannerModel.invoke(prompt);
+  const plan = await plannerModel.invoke(prompt, {
+    signal: config.signal,
+  });
 
   return {
     plan,
@@ -65,10 +67,11 @@ const workflow = new StateGraph(ResearchState)
 export const plannerGraph = workflow.compile();
 
 // 7. Public function to execute the Planner
-export async function createResearchPlan(topic) {
-  const result = await plannerGraph.invoke({
-    topic,
-  });
+export async function createResearchPlan(topic, options = {}) {
+  const result = await plannerGraph.invoke(
+    { topic },
+    { signal: options.signal }
+  );
 
   return result.plan;
 }

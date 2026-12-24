@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx src/agents/researcher-test.js && tsx src/agents/writer-test.js && tsx src/agents/critic-test.js && tsx src/agents/retry-test.js && tsx src/agents/revision-context-test.js && tsx src/agents/workflow-routing-test.js && tsx src/agents/workflow-cancellation-test.js && tsx src/agents/workflow-timeout-test.js"
   },
   "dependencies": {
     "@langchain/core": "^1.5.6",
@@ -22,6 +23,7 @@
     "@tailwindcss/turbopack": "4.3.3",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
-    "tailwindcss": "4.3.3"
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16"
   }
 }

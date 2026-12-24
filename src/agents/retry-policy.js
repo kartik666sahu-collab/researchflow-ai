@@ -18,6 +18,15 @@ const RETRYABLE_NETWORK_CODES = new Set([
 ]);
 
 export function shouldRetry(error) {
+  // Never retry an explicitly cancelled operation.
+  if (
+    error?.name === "AbortError" ||
+    error?.name === "TimeoutError" ||
+    error?.code === "ABORT_ERR"
+  ) {
+    return false;
+  }
+
   const status = getErrorStatus(error);
 
   // HTTP errors

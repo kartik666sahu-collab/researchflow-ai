@@ -10,8 +10,10 @@ import { withAgentError } from "./with-agent-error";
 import { routeAfterCritic } from "./workflow-routing";
 
 // 1. Planner node
-async function plannerNode(state) {
-  const plan = await createResearchPlan(state.topic);
+async function plannerNode(state, config) {
+  const plan = await createResearchPlan(state.topic, {
+    signal: config.signal,
+  });
 
   return {
     plan,
@@ -20,9 +22,10 @@ async function plannerNode(state) {
 }
 
 // 2. Researcher node
-async function researcherNode(state) {
+async function researcherNode(state, config) {
   const research = await researcherAgent({
     plan: state.plan,
+    signal: config.signal,
   });
 
   return {
@@ -32,8 +35,7 @@ async function researcherNode(state) {
 }
 
 // 3. Writer node
-
-async function writerNode(state) {
+async function writerNode(state, config) {
   const isRevision = Boolean(state.report && state.review && !state.review.approved);
 
   const report = await writerAgent({
@@ -41,6 +43,7 @@ async function writerNode(state) {
     research: state.research,
     previousReport: state.report,
     review: state.review,
+    signal: config.signal,
   });
 
   return {
@@ -53,10 +56,11 @@ async function writerNode(state) {
 
 // 4. Critic node
 
-async function criticNode(state) {
+async function criticNode(state, config) {
   const review = await criticAgent({
     report: state.report,
     research: state.research,
+    signal: config.signal,
   });
 
   return {
