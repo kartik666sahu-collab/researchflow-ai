@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx src/agents/researcher-test.js && tsx src/agents/writer-test.js && tsx src/agents/critic-test.js && tsx src/agents/retry-test.js && tsx src/agents/revision-context-test.js && tsx src/agents/workflow-routing-test.js && tsx src/agents/workflow-cancellation-test.js && tsx src/agents/workflow-timeout-test.js"
+    "test": "tsx src/agents/researcher-test.js && tsx src/agents/writer-test.js && tsx src/agents/critic-test.js && tsx src/agents/retry-test.js && tsx src/agents/revision-context-test.js && tsx src/agents/workflow-routing-test.js && tsx src/agents/workflow-cancellation-test.js && tsx src/agents/workflow-timeout-test.js && tsx src/agents/planner-test.js"
   },
   "dependencies": {
     "@langchain/core": "^1.5.6",

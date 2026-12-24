@@ -1,18 +1,7 @@
 import { Annotation, StateGraph, START, END } from "@langchain/langgraph";
-import { z } from "zod";
+import { ResearchPlanSchema } from "./planner-schema.js";
 
 import model from "@/lib/model";
-
-// 1. Define the structure of the research plan
-const ResearchPlanSchema = z.object({
-  title: z.string(),
-
-  objectives: z.array(z.string()),
-
-  researchQuestions: z.array(z.string()),
-
-  tasks: z.array(z.string()),
-});
 
 // 2. Prepare Gemini for structured output
 const plannerModel = model.withStructuredOutput(

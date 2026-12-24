@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { researchGraph } from "@/agents/research-graph";
 import { createWorkflowTimeout } from "@/agents/workflow-timeout";
+import { ResearchPlanSchema } from "@/agents/planner-schema";
 
 const WORKFLOW_TIMEOUT_MS = 10 * 60 * 1000;
 
 const RequestSchema = z.object({
   topic: z.string().trim().min(5).max(500),
+  plan: ResearchPlanSchema,
 });
 
 export async function POST(request) {
@@ -18,7 +20,7 @@ export async function POST(request) {
       return NextResponse.json(
         {
           success: false,
-          error: "Topic must contain 5–500 characters.",
+          error: "Invalid request. Provide a topic (5–500 characters) and a valid approved research plan.",
         },
         { status: 400 }
       );
@@ -117,7 +119,10 @@ export async function POST(request) {
           if (cancelled) return;
 
           const graphStream = await researchGraph.stream(
-            { topic: validation.data.topic },
+            {
+              topic: validation.data.topic,
+              plan: validation.data.plan,
+            },
             {
               streamMode: "updates",
               recursionLimit: 12,
@@ -129,6 +134,7 @@ export async function POST(request) {
 
           const finalState = {
             topic: validation.data.topic,
+            plan: validation.data.plan,
           };
 
           while (!cancelled && !timedOut) {

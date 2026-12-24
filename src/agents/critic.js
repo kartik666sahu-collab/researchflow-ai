@@ -1,5 +1,5 @@
 import { z } from "zod";
-import model from "../lib/model.js";
+import { createModel } from "../lib/model.js";
 
 const CriticSchema = z.object({
   approved: z.boolean(),
@@ -24,7 +24,8 @@ const CriticSchema = z.object({
   summary: z.string(),
 });
 
-const criticModel = model.withStructuredOutput(CriticSchema);
+const criticModel = createModel({ temperature: 0.1 })
+  .withStructuredOutput(CriticSchema);
 
 export async function criticAgent({
   report,

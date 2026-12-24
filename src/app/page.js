@@ -7,6 +7,8 @@ export default function Home() {
   const [submittedTopic, setSubmittedTopic] = useState("");
 
   const [plan, setPlan] = useState(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planApproved, setPlanApproved] = useState(false);
   const [research, setResearch] = useState(null);
   const [report, setReport] = useState(null);
   const [review, setReview] = useState(null);
@@ -35,7 +37,7 @@ export default function Home() {
     abortControllerRef.current?.abort();
   }
 
-  async function handleResearch() {
+  async function handleGeneratePlan() {
     const cleanTopic = topic.trim();
 
     if (cleanTopic.length < 5) {
@@ -43,19 +45,114 @@ export default function Home() {
       return;
     }
 
-    setLoading(true);
+    setPlanLoading(true);
     setError("");
-
-    setSubmittedTopic(cleanTopic);
     setPlan(null);
+    setPlanApproved(false);
     setResearch(null);
     setReport(null);
     setReview(null);
     setStatus("");
+    setSubmittedTopic(cleanTopic);
     setRevisionCount(0);
 
     setAgentStatuses({
       planner: "running",
+      researcher: "pending",
+      writer: "pending",
+      critic: "pending",
+    });
+
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+
+    try {
+      const response = await fetch("/api/research/plan", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ topic: cleanTopic }),
+        signal: abortController.signal,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Planning failed.");
+      }
+
+      setPlan(data.plan);
+      setAgentStatuses({
+        planner: "completed",
+        researcher: "pending",
+        writer: "pending",
+        critic: "pending",
+      });
+      setStatus("awaiting_approval");
+    } catch (err) {
+      setAgentStatuses((previous) => ({
+        ...previous,
+        planner: "pending",
+      }));
+
+      setError(
+        err.name === "AbortError"
+          ? "Planning was cancelled."
+          : err.message || "Planning failed."
+      );
+    } finally {
+      abortControllerRef.current = null;
+      setPlanLoading(false);
+    }
+  }
+
+  function handleApprovePlan() {
+    if (!plan) return;
+
+    const cleanedQuestions = plan.researchQuestions.map((question) =>
+      question.trim()
+    );
+
+    if (cleanedQuestions.some((question) => !question)) {
+      setError("All research questions must contain text.");
+      return;
+    }
+
+    setPlan({
+      ...plan,
+      researchQuestions: cleanedQuestions,
+    });
+
+    setPlanApproved(true);
+    setError("");
+    setStatus("plan_approved");
+  }
+
+  async function handleResearch() {
+    if (!plan || !planApproved) {
+      setError("Please generate and approve a research plan first.");
+      return;
+    }
+
+    const cleanTopic = submittedTopic.trim();
+
+    if (cleanTopic.length < 5) {
+      setError("Please generate a valid research plan first.");
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+
+    setResearch(null);
+    setReport(null);
+    setReview(null);
+    setStatus("research_started");
+    setRevisionCount(0);
+
+    setAgentStatuses({
+      planner: "completed",
       researcher: "pending",
       writer: "pending",
       critic: "pending",
@@ -70,7 +167,10 @@ export default function Home() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ topic: cleanTopic }),
+        body: JSON.stringify({
+          topic: cleanTopic,
+          plan,
+        }),
         signal: abortController.signal,
       });
 
@@ -108,7 +208,6 @@ export default function Home() {
 
           const event = JSON.parse(dataLine.slice(6));
 
-        
           if (event.type === "progress") {
             setAgentStatuses((previous) => {
               const updated = {
@@ -118,9 +217,7 @@ export default function Home() {
 
               let nextAgent = null;
 
-              if (event.agent === "planner") {
-                nextAgent = "researcher";
-              } else if (event.agent === "researcher") {
+              if (event.agent === "researcher") {
                 nextAgent = "writer";
               } else if (event.agent === "writer") {
                 nextAgent = "critic";
@@ -141,7 +238,6 @@ export default function Home() {
             setStatus(event.status || "");
             setRevisionCount(event.revisionCount ?? 0);
           }
-
 
           if (event.type === "complete") {
             const result = event.result;
@@ -172,6 +268,15 @@ export default function Home() {
         throw new Error("The workflow stream ended before completion.");
       }
     } catch (err) {
+      setAgentStatuses((previous) =>
+        Object.fromEntries(
+          Object.entries(previous).map(([agent, agentStatus]) => [
+            agent,
+            agentStatus === "running" ? "pending" : agentStatus,
+          ])
+        )
+      );
+
       if (err.name === "AbortError") {
         setError("Research was cancelled.");
       } else {
@@ -205,27 +310,52 @@ export default function Home() {
 
           <textarea
             value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            placeholder="Enter your research topic..."
-            disabled={loading}
-            className="w-full bg-[#0b0d14] border border-gray-700 rounded-lg p-4 min-h-28 outline-none"
+            onChange={(e) => {
+              const newTopic = e.target.value;
+              setTopic(newTopic);
+
+              if (newTopic.trim() !== submittedTopic) {
+                setPlan(null);
+                setPlanApproved(false);
+                setResearch(null);
+                setReport(null);
+                setReview(null);
+                setStatus("");
+                setError("");
+              }
+            }}
+              placeholder="Enter your research topic..."
+              disabled={loading || planLoading}
+              className="w-full bg-[#0b0d14] border border-gray-700 rounded-lg p-4 min-h-28 outline-none"
           />
 
-          <div className="mt-4 flex gap-3">
-            <button
-              onClick={handleResearch}
-              disabled={loading}
-              className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-6 py-3 rounded-lg"
-            >
-              {loading ? "Research workflow running..." : "Start Research"}
-            </button>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {!planApproved && (
+              <button
+                onClick={handleGeneratePlan}
+                disabled={loading || planLoading}
+                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-6 py-3 rounded-lg"
+              >
+                {planLoading ? "Generating Plan..." : "Generate Research Plan"}
+              </button>
+            )}
 
-            {loading && (
+            {planApproved && (
+              <button
+                onClick={handleResearch}
+                disabled={loading || planLoading}
+                className="bg-green-600 hover:bg-green-700 disabled:opacity-50 px-6 py-3 rounded-lg"
+              >
+                {loading ? "Research Workflow Running..." : "Start Research"}
+              </button>
+            )}
+
+            {(loading || planLoading) && (
               <button
                 onClick={handleCancel}
                 className="bg-red-600 hover:bg-red-700 px-6 py-3 rounded-lg"
               >
-                Cancel Research
+                Cancel
               </button>
             )}
           </div>
@@ -296,33 +426,81 @@ export default function Home() {
         {/* Planner Output */}
         {plan && (
           <section className="mt-8 space-y-6">
-            <h2 className="text-2xl font-bold">
-              {plan.title}
-            </h2>
+            <div className="bg-[#171a25] p-6 rounded-xl">
+              <h2 className="text-2xl font-bold mb-4">
+                {plan.title}
+              </h2>
 
-            {[
-              { title: "Objectives", items: plan.objectives },
-              {
-                title: "Research Questions",
-                items: plan.researchQuestions,
-              },
-              { title: "Research Tasks", items: plan.tasks },
-            ].map((section) => (
-              <div
-                key={section.title}
-                className="bg-[#171a25] p-6 rounded-xl"
-              >
-                <h3 className="text-lg font-semibold mb-3">
-                  {section.title}
-                </h3>
+              <h3 className="text-lg font-semibold mb-3">
+                Objectives
+              </h3>
 
-                <ul className="list-disc pl-6 space-y-2 text-gray-300">
-                  {section.items?.map((item, index) => (
-                    <li key={index}>{item}</li>
-                  ))}
-                </ul>
+              <ul className="list-disc pl-6 space-y-2 text-gray-300">
+                {plan.objectives?.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="bg-[#171a25] p-6 rounded-xl">
+              <h3 className="text-lg font-semibold mb-3">
+                Research Questions
+              </h3>
+
+              <p className="text-sm text-gray-400 mb-4">
+                Review and edit these questions before approving the plan.
+              </p>
+
+              <div className="space-y-3">
+                {plan.researchQuestions?.map((question, index) => (
+                  <div key={index}>
+                    <label className="block text-sm text-gray-400 mb-1">
+                      Question {index + 1}
+                    </label>
+
+                    <textarea
+                      value={question}
+                      disabled={planApproved}
+                      onChange={(e) => {
+                        const updatedQuestions = [...plan.researchQuestions];
+                        updatedQuestions[index] = e.target.value;
+
+                        setPlan({
+                          ...plan,
+                          researchQuestions: updatedQuestions,
+                        });
+                      }}
+                      className="w-full bg-[#0b0d14] border border-gray-700 rounded-lg p-3 min-h-20 outline-none disabled:opacity-60"
+                    />
+                  </div>
+                ))}
               </div>
-            ))}
+
+              {!planApproved ? (
+                <button
+                  onClick={handleApprovePlan}
+                  className="mt-5 bg-green-600 hover:bg-green-700 px-6 py-3 rounded-lg"
+                >
+                  Approve Research Plan
+                </button>
+              ) : (
+                <p className="mt-5 text-green-400 font-semibold">
+                  Research plan approved.
+                </p>
+              )}
+            </div>
+
+            <div className="bg-[#171a25] p-6 rounded-xl">
+              <h3 className="text-lg font-semibold mb-3">
+                Research Tasks
+              </h3>
+
+              <ul className="list-disc pl-6 space-y-2 text-gray-300">
+                {plan.tasks?.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
+            </div>
           </section>
         )}
 

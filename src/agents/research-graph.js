@@ -1,7 +1,6 @@
 import { StateGraph, START, END } from "@langchain/langgraph";
 
 import { ResearchState } from "./research-state";
-import { createResearchPlan } from "./planner";
 import { researcherAgent } from "./researcher";
 import { writerAgent } from "./writer";
 import { criticAgent } from "./critic";
@@ -9,19 +8,7 @@ import { agentRetryPolicy } from "./retry-policy";
 import { withAgentError } from "./with-agent-error";
 import { routeAfterCritic } from "./workflow-routing";
 
-// 1. Planner node
-async function plannerNode(state, config) {
-  const plan = await createResearchPlan(state.topic, {
-    signal: config.signal,
-  });
-
-  return {
-    plan,
-    status: "planning_completed",
-  };
-}
-
-// 2. Researcher node
+// 1. Researcher node
 async function researcherNode(state, config) {
   const research = await researcherAgent({
     plan: state.plan,
@@ -34,9 +21,11 @@ async function researcherNode(state, config) {
   };
 }
 
-// 3. Writer node
+// 2. Writer node
 async function writerNode(state, config) {
-  const isRevision = Boolean(state.report && state.review && !state.review.approved);
+  const isRevision = Boolean(
+    state.report && state.review && !state.review.approved
+  );
 
   const report = await writerAgent({
     plan: state.plan,
@@ -53,9 +42,7 @@ async function writerNode(state, config) {
   };
 }
 
-
-// 4. Critic node
-
+// 3. Critic node
 async function criticNode(state, config) {
   const review = await criticAgent({
     report: state.report,
@@ -73,12 +60,8 @@ async function criticNode(state, config) {
   };
 }
 
-// Build the graph
-
+// 4. Build the graph
 const workflow = new StateGraph(ResearchState)
-  .addNode("planner", withAgentError("Planner", plannerNode), {
-    retryPolicy: agentRetryPolicy,
-  })
   .addNode("researcher", withAgentError("Researcher", researcherNode), {
     retryPolicy: agentRetryPolicy,
   })
@@ -89,8 +72,7 @@ const workflow = new StateGraph(ResearchState)
     retryPolicy: agentRetryPolicy,
   })
 
-  .addEdge(START, "planner")
-  .addEdge("planner", "researcher")
+  .addEdge(START, "researcher")
   .addEdge("researcher", "writer")
   .addEdge("writer", "critic")
 
