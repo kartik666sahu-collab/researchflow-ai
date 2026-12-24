@@ -1,5 +1,5 @@
 import { z } from "zod";
-import model from "@/lib/model";
+import model from "../lib/model.js";
 import { createRevisionContext } from "./revision-context";
 
 const ReportSchema = z.object({
@@ -30,6 +30,10 @@ export async function writerAgent({
 
   if (!research || !Array.isArray(research.sources)) {
     throw new Error("Valid research sources are required.");
+  }
+
+  if (research.sources.length === 0) {
+    throw new Error("No research sources are available for report generation.");
   }
 
   const sources = research.sources.slice(0, 25).map((source) => ({

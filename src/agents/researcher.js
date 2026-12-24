@@ -1,4 +1,4 @@
-import { searchWeb } from "@/lib/search";
+import { searchWeb } from "../lib/search.js";
 
 // Identify the source category using its domain.
 function classifySource(url) {
@@ -58,7 +58,10 @@ function classifySource(url) {
   };
 }
 
-export async function researcherAgent({ plan }) {
+export async function researcherAgent({
+  plan,
+  searchFn = searchWeb,
+}) {
   if (
     !plan ||
     !Array.isArray(plan.researchQuestions) ||
@@ -69,19 +72,45 @@ export async function researcherAgent({ plan }) {
 
   const questions = plan.researchQuestions.slice(0, 5);
 
-  const searchResults = await Promise.all(
-    questions.map(async (question) => {
-      const results = await searchWeb(question);
+  const settledResults = await Promise.allSettled(
+    questions.map((question) => searchFn(question))
+  );
 
-      return {
+  const searchResults = [];
+  const failedQuestions = [];
+
+  settledResults.forEach((result, index) => {
+    const question = questions[index];
+
+    if (result.status === "fulfilled") {
+      searchResults.push({
         question,
-        sources: results.map((source) => ({
+        sources: result.value.map((source) => ({
           ...source,
           ...classifySource(source.url),
         })),
-      };
-    })
+      });
+    } else {
+      failedQuestions.push({
+        question,
+        error: result.reason?.message || "Unknown search error",
+      });
+    }
+  });
+
+  if (searchResults.length === 0) {
+    throw new Error("All research searches failed.");
+  }
+
+  console.log(
+    `[Researcher] ${searchResults.length}/${questions.length} searches succeeded.`
   );
+
+  if (failedQuestions.length > 0) {
+    console.warn(
+      `[Researcher] ${failedQuestions.length} searches failed.`
+    );
+  }
 
   const uniqueSources = new Map();
 
@@ -118,6 +147,8 @@ export async function researcherAgent({ plan }) {
 
   return {
     totalQuestions: questions.length,
+    successfulQuestions: searchResults.length,
+    failedQuestions,
     totalSources: sources.length,
     research: searchResults,
     sources,
