@@ -192,7 +192,7 @@ Open `.env.local` and add your API credentials:
 ```env
 GOOGLE_API_KEY=your_google_api_key
 TAVILY_API_KEY=your_tavily_api_key
-GEMINI_MODEL=gemini-4-hydrogen
+GEMINI_MODEL=gemini-helium
 ```
 
 | Variable | Description |
