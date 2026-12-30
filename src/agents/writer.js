@@ -1,5 +1,5 @@
 import { z } from "zod";
-import model from "../lib/model.js";
+import { createModel } from "../lib/model.js";
 import { createRevisionContext } from "./revision-context";
 
 const ReportSchema = z.object({
@@ -16,7 +16,9 @@ const ReportSchema = z.object({
   conclusion: z.string(),
 });
 
-const writerModel = model.withStructuredOutput(ReportSchema);
+const writerModel = createModel({
+  maxOutputTokens: 4096,
+}).withStructuredOutput(ReportSchema);
 
 export async function writerAgent({
   plan,
@@ -39,10 +41,10 @@ export async function writerAgent({
     throw new Error("No research sources are available for report generation.");
   }
 
-  const sources = research.sources.slice(0, 25).map((source) => ({
+  const sources = research.sources.slice(0, 15).map((source) => ({
     title: source.title,
     url: source.url,
-    content: source.content,
+    content: source.content.slice(0, 4000),
     sourceType: source.sourceType,
   }));
 

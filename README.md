@@ -19,6 +19,7 @@ Built with **Next.js, React, JavaScript, LangGraph.js, and Google Gemini**, Rese
 - **Workflow Cancellation:** Propagates AbortSignals through LangGraph, agents, Gemini model calls, and Tavily search requests.
 - **Source Classification:** Categorizes collected sources as official, academic, or general using URL-based heuristics.
 - **Partial Research Handling:** Records failed searches, passes unanswered questions to the Writer, and highlights research limitations in the frontend.
+- **Agent-Specific Model Configuration:** Configures independent Gemini temperature and maximum output-token limits for each agent.
 
 ## How It Works
 
@@ -96,6 +97,19 @@ Maximum revisions: 2
 The frontend receives workflow updates through an SSE streaming endpoint.
 
 **Approval implementation note:** The current implementation enforces approval in the frontend. The streaming API validates the supplied research plan but does not independently verify that the user clicked the approval button.
+
+### Agent Model Configuration
+
+Each agent uses an independently configured Gemini model instance.
+
+| Agent | Temperature | Maximum Output Tokens |
+|---|---:|---:|
+| Planner | 0.2 | 2,048 |
+| Writer | 0.2 | 4,096 |
+| Critic | 0.1 | 2,048 |
+
+These limits control the maximum generated output per agent invocation.
+They are not per-run token budgets.
 
 ## Tech Stack
 

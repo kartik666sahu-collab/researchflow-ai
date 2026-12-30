@@ -1,12 +1,12 @@
+// 1. Import dependencies and schema
 import { Annotation, StateGraph, START, END } from "@langchain/langgraph";
 import { ResearchPlanSchema } from "./planner-schema.js";
-
-import model from "@/lib/model";
+import { createModel } from "../lib/model.js";
 
 // 2. Prepare Gemini for structured output
-const plannerModel = model.withStructuredOutput(
-  ResearchPlanSchema
-);
+const plannerModel = createModel({
+  maxOutputTokens: 2048,
+}).withStructuredOutput(ResearchPlanSchema);
 
 // 3. Define the graph's shared state
 const ResearchState = Annotation.Root({

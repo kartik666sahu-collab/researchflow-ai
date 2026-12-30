@@ -24,8 +24,10 @@ const CriticSchema = z.object({
   summary: z.string(),
 });
 
-const criticModel = createModel({ temperature: 0.1 })
-  .withStructuredOutput(CriticSchema);
+const criticModel = createModel({
+  temperature: 0.1,
+  maxOutputTokens: 2048,
+}).withStructuredOutput(CriticSchema);
 
 export async function criticAgent({
   report,
