@@ -111,6 +111,19 @@ Each agent uses an independently configured Gemini model instance.
 These limits control the maximum generated output per agent invocation.
 They are not per-run token budgets.
 
+### API Rate Limiting
+
+The API currently uses an in-memory, fixed-window rate limiter.
+
+| Endpoint | Limit |
+|---|---:|
+| `/api/research/plan` | 5 requests per minute |
+| `/api/research/stream` | 2 requests per 10 minutes |
+
+Limits are global per running server instance, not per user or IP address.
+
+Because Cloud Run can run multiple instances and restart them, these limits are not shared across instances and reset when an instance restarts. A shared rate-limit store is required for reliable distributed enforcement.
+
 ## Tech Stack
 
 | Technology | Purpose |

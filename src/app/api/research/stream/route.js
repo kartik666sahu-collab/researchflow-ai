@@ -3,6 +3,7 @@ import { z } from "zod";
 import { researchGraph } from "@/agents/research-graph";
 import { createWorkflowTimeout } from "@/agents/workflow-timeout";
 import { ResearchPlanSchema } from "@/agents/planner-schema";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const WORKFLOW_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -13,6 +14,31 @@ const RequestSchema = z.object({
 
 export async function POST(request) {
   try {
+    const rateLimit = checkRateLimit({
+      limit: 2,
+      windowMs: 10 * 60 * 1000,
+      keyPrefix: "research-stream",
+    });
+
+    if (!rateLimit.allowed) {
+      const retryAfter = Math.ceil(
+        (rateLimit.resetAt - Date.now()) / 1000
+      );
+
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Too many research requests. Please try again later.",
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(retryAfter),
+          },
+        }
+      );
+    }
+
     const body = await request.json();
     const validation = RequestSchema.safeParse(body);
 
