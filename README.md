@@ -6,72 +6,96 @@ Built with **Next.js, React, JavaScript, LangGraph.js, and Google Gemini**, Rese
 
 ## Features
 
-- **Planner Agent:** Breaks a research topic into focused research questions and objectives.
+- **Human-Approved Research Planning:** Generates a structured research plan that users can review and edit before approving.
+- **Planner Agent:** Breaks research topics into focused questions, objectives, and actionable research tasks.
 - **Researcher Agent:** Searches the web using Tavily and collects relevant sources.
-- **Writer Agent:** Generates structured research reports based on the collected evidence.
+- **Writer Agent:** Generates structured research reports based on collected evidence.
 - **Critic Agent:** Evaluates reports for unsupported claims, citation problems, contradictions, and evidence quality.
 - **Iterative Revision:** Sends reports requiring improvement back to the Writer, with a maximum of two revisions.
 - **Real-time Progress:** Streams agent activity and workflow updates to the frontend using Server-Sent Events (SSE).
-- **Structured Outputs:** Uses Zod schemas to validate AI-generated data.
+- **Structured Outputs:** Uses Zod schemas to validate AI-generated plans and agent responses.
+- **Input Validation:** Enforces limits on research plan fields, including title length, question count, and task count.
 - **Error Handling:** Includes retry policies, cooperative cancellation, workflow timeout handling, and agent-level error reporting.
-- **Workflow Cancellation:** Propagates AbortSignals through LangGraph, agents, Gemini model calls, and Tavily search requests. Cancels active workflow operations on timeout or client disconnect.
+- **Workflow Cancellation:** Propagates AbortSignals through LangGraph, agents, Gemini model calls, and Tavily search requests.
 - **Source Classification:** Categorizes collected sources as official, academic, or general using URL-based heuristics.
 - **Partial Research Handling:** Records failed searches, passes unanswered questions to the Writer, and highlights research limitations in the frontend.
 
 ## How It Works
 
-ResearchFlow AI uses a multi-agent workflow orchestrated by LangGraph.js.
+ResearchFlow AI separates research planning from the main multi-agent execution workflow.
 
 1. **User Input:** The user submits a research topic.
-2. **Planning:** The Planner Agent generates focused research questions.
-3. **Research:** The Researcher Agent searches the web and gathers relevant sources.
-4. **Writing:** The Writer Agent generates a structured report using the collected research.
-5. **Review:** The Critic Agent evaluates the report's factual support, citations, consistency, and evidence quality.
-6. **Revision:** If improvements are required, the report returns to the Writer Agent with the Critic's feedback.
-7. **Completion:** The workflow ends when the report is approved or the maximum revision limit is reached.
+2. **Plan Generation:** The Planner Agent generates a structured plan containing a title, objectives, research questions, and tasks.
+3. **Human Review:** The user can review and edit the generated research questions.
+4. **Plan Approval:** The user approves the plan before starting the research workflow.
+5. **Research:** The Researcher Agent searches the web and gathers relevant sources.
+6. **Writing:** The Writer Agent generates a structured report using the collected research.
+7. **Review:** The Critic Agent evaluates the report's factual support, citations, consistency, and evidence quality.
+8. **Revision:** If improvements are required, the report returns to the Writer Agent with the Critic's feedback.
+9. **Completion:** The workflow ends when the report is approved or the maximum revision limit is reached.
 
 ## Architecture
 
-The application separates the user interface, API layer, agent logic, and external services.
+The application separates the user interface, API layer, planning stage, agent workflow, and external services.
+
+### Research planning and approval
 
 ```text
-                  User
-                   |
-                   v
-             Next.js Frontend
-                   |
-                   v
-             Research API
-                   |
-                   v
-             LangGraph Workflow
-                   |
-                   v
-              Planner Agent
-                   |
-                   v
-             Researcher Agent
-                   |
-                   v
-              Writer Agent
-                   |
-                   v
-              Critic Agent
-                   |
-             +-----+-----+
-             |           |
-          Approved    Needs Work
-             |           |
-             v           v
-           End       Writer Agent
-                         |
-                         v
-                       Critic
+User
+ |
+ v
+Next.js Frontend
+ |
+ v
+/api/research/plan
+ |
+ v
+Planner Agent
+ |
+ v
+Structured Research Plan
+ |
+ v
+User Reviews and Edits
+ |
+ v
+User Approval
+ |
+ v
+/api/research/stream
+```
 
-             Maximum revisions: 2
+### Main research workflow
+
+```text
+Approved Research Plan
+ |
+ v
+Researcher Agent
+ |
+ v
+Writer Agent
+ |
+ v
+Critic Agent
+ |
+ +----------+----------+
+ |                     |
+ v                     v
+Approved             Needs Work
+ |                     |
+ v                     v
+End                 Writer Agent
+                       |
+                       v
+                   Critic Agent
+
+Maximum revisions: 2
 ```
 
 The frontend receives workflow updates through an SSE streaming endpoint.
+
+**Approval implementation note:** The current implementation enforces approval in the frontend. The streaming API validates the supplied research plan but does not independently verify that the user clicked the approval button.
 
 ## Tech Stack
 
@@ -83,7 +107,7 @@ The frontend receives workflow updates through an SSE streaming endpoint.
 | LangGraph.js | Multi-agent workflow orchestration |
 | Google Gemini | LLM-powered agents |
 | Tavily | Web search and source discovery |
-| Zod | Structured output validation |
+| Zod | Structured output and input validation |
 | Server-Sent Events | Real-time workflow streaming |
 | Tailwind CSS | UI styling |
 
@@ -94,6 +118,8 @@ researchflow-ai/
 ├── src/
 │   ├── agents/
 │   │   ├── planner.js
+│   │   ├── planner-schema.js
+│   │   ├── planner-test.js
 │   │   ├── researcher.js
 │   │   ├── writer.js
 │   │   ├── critic.js
@@ -109,6 +135,8 @@ researchflow-ai/
 │   │   ├── api/
 │   │   │   └── research/
 │   │   │       ├── route.js
+│   │   │       ├── plan/
+│   │   │       │   └── route.js
 │   │   │       └── stream/
 │   │   │           └── route.js
 │   │   └── page.js
@@ -181,7 +209,7 @@ Keep your actual API credentials private. Never commit `.env.local` to GitHub.
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open http://localhost:3000 in your browser.
 
 ### 5. Create a Production Build
 
@@ -209,37 +237,12 @@ The project includes tests for workflow components, agent reliability, input val
 | Workflow Routing | Conditional routing after Critic review |
 | Workflow Cancellation | LangGraph cancellation signal propagation and execution termination |
 | Workflow Timeout | Timeout behavior and cancellation signal abortion |
-
-Run the tests individually:
-
-```bash
-npx tsx src/agents/researcher-test.js
-
-npx tsx src/agents/writer-test.js
-
-npx tsx src/agents/retry-test.js
-
-npx tsx src/agents/revision-context-test.js
-
-npx tsx src/agents/workflow-routing-test.js
-
-npx tsx src/agents/workflow-timeout-test.js
-
-npx tsx src/agents/critic-test.js
-
-npx tsx src/agents/workflow-cancellation-test.js
-```
+| Planner Schema | Valid plans, empty fields, oversized fields, and maximum item counts |
 
 Run all tests:
 
 ```bash
 npm test
-```
-
-Run the production build:
-
-```bash
-npm run build
 ```
 
 Run ESLint:
@@ -248,23 +251,42 @@ Run ESLint:
 npm run lint
 ```
 
+Run the production build:
+
+```bash
+npm run build
+```
+
 ## API Endpoints
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/api/research` | POST | Runs the research workflow through the standard API |
-| `/api/research/stream` | POST | Runs the workflow while streaming progress updates through SSE |
+| `/api/research` | POST | Standard research workflow API |
+| `/api/research/plan` | POST | Generates a structured research plan |
+| `/api/research/stream` | POST | Executes the research workflow while streaming progress updates through SSE |
 
-The application validates incoming research topics before starting the workflow.
+### Research Plan Validation
+
+The shared Zod schema validates research plans before they are accepted.
+
+| Field | Validation |
+|---|---|
+| Title | 1–150 characters |
+| Objectives | 1–5 items, maximum 300 characters each |
+| Research questions | 1–5 items, maximum 300 characters each |
+| Tasks | 1–10 items, maximum 300 characters each |
+
+The streaming endpoint also validates the research topic, requiring between 5 and 500 characters.
 
 ## Engineering Considerations
 
 The project explores several practical challenges involved in building multi-agent applications:
 
+- **Human-in-the-Loop:** Separates planning from execution and allows users to review research questions before proceeding.
 - **State Management:** LangGraph maintains shared workflow state across specialized agents.
 - **Conditional Routing:** Critic feedback determines whether the workflow finishes or returns to the Writer.
 - **Retry Policies:** Transient errors can be retried using a configurable backoff strategy.
-- **Output Validation:** Zod schemas help enforce structured agent responses.
+- **Output Validation:** Zod schemas enforce structured agent responses and validate incoming research plans.
 - **Timeout and Cancellation:** Enforces a 10-minute workflow timeout and propagates AbortSignals through LangGraph nodes and supported provider operations.
 - **Client Disconnect Handling:** Aborts workflow execution when the streaming client cancels its connection.
 - **Cancellation-Aware Retries:** Prevents intentional cancellation and timeout errors from triggering retry attempts.
@@ -272,7 +294,7 @@ The project explores several practical challenges involved in building multi-age
 
 ## Current Limitations
 
-- Human approval and editable research plans are not implemented.
+- Human approval is currently enforced in the frontend rather than independently verified by the server.
 - Public deployment is pending.
 - API rate limiting and per-run token budgets are not yet implemented.
 - Evaluation against a baseline LLM workflow is planned.
@@ -281,7 +303,7 @@ The project explores several practical challenges involved in building multi-age
 
 ## Future Improvements
 
-- Human-in-the-loop research planning and approval.
+- Server-enforced human approval using LangGraph interrupts and checkpointing.
 - API rate limiting and usage controls.
 - Improved explanations of agent decisions and research progress.
 - Automated evaluation of report quality and citation accuracy.

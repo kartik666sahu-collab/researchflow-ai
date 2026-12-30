@@ -63,4 +63,64 @@ assert.equal(
 );
 console.log("PASS: Empty research tasks are rejected.");
 
+// 6. Title exceeding 150 characters should fail.
+assert.equal(
+  ResearchPlanSchema.safeParse({
+    ...validPlan,
+    title: "A".repeat(151),
+  }).success,
+  false
+);
+console.log("PASS: Oversized titles are rejected.");
+
+// 7. Objective exceeding 300 characters should fail.
+assert.equal(
+  ResearchPlanSchema.safeParse({
+    ...validPlan,
+    objectives: ["A".repeat(301)],
+  }).success,
+  false
+);
+console.log("PASS: Oversized objectives are rejected.");
+
+// 8. Research question exceeding 300 characters should fail.
+assert.equal(
+  ResearchPlanSchema.safeParse({
+    ...validPlan,
+    researchQuestions: ["A".repeat(301)],
+  }).success,
+  false
+);
+console.log("PASS: Oversized research questions are rejected.");
+
+// 9. More than five objectives should fail.
+assert.equal(
+  ResearchPlanSchema.safeParse({
+    ...validPlan,
+    objectives: Array(6).fill("Research objective"),
+  }).success,
+  false
+);
+console.log("PASS: Too many objectives are rejected.");
+
+// 10. More than ten tasks should fail.
+assert.equal(
+  ResearchPlanSchema.safeParse({
+    ...validPlan,
+    tasks: Array(11).fill("Research task"),
+  }).success,
+  false
+);
+console.log("PASS: Too many research tasks are rejected.");
+
+// 11. Task exceeding 300 characters should fail.
+assert.equal(
+  ResearchPlanSchema.safeParse({
+    ...validPlan,
+    tasks: ["A".repeat(301)],
+  }).success,
+  false
+);
+console.log("PASS: Oversized research tasks are rejected.");
+
 console.log("\nAll Planner schema tests passed.");
